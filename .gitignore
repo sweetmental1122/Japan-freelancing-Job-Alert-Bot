@@ -1,0 +1,11 @@
+.env
+.venv/
+build/
+dist/*
+!dist/LancersBot.exe
+!dist/はじめにお読みください.txt
+*.spec.bak
+data/*.json
+logs/
+__pycache__/
+*.pyc

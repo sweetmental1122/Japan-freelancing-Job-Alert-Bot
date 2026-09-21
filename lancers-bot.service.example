@@ -1,0 +1,19 @@
+# systemd で常駐させる場合の例
+#   sudo cp lancers-bot.service.example /etc/systemd/system/lancers-bot.service
+#   sudo systemctl daemon-reload && sudo systemctl enable --now lancers-bot
+#   journalctl -u lancers-bot -f
+[Unit]
+Description=Lancers new project watcher -> Discord
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=nero
+WorkingDirectory=/home/nero/scrapping projects/lancers_bot
+ExecStart=/home/nero/scrapping projects/lancers_bot/run.sh
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target

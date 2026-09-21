@@ -1,0 +1,24 @@
+{
+  "targets": [
+    {
+      "key": "system",
+      "label": "システム開発・運用",
+      "author_name": "New Projects",
+      "bot_name": "Lancers bot",
+      "accent_color": "0x00D6E0",
+      "webhook_env": "DISCORD_WEBHOOK_SYSTEM",
+      "search_url": "https://www.lancers.jp/work/search/system?type%5B%5D=project&open=1&work_rank%5B%5D=3&work_rank%5B%5D=2&work_rank%5B%5D=1&work_rank%5B%5D=0&budget_from=&budget_to=&keyword=&not=",
+      "style": "neon"
+    },
+    {
+      "key": "web",
+      "label": "Web制作・Webデザイン",
+      "author_name": "New Projects",
+      "bot_name": "Lancers bot",
+      "accent_color": "0x00D6E0",
+      "webhook_env": "DISCORD_WEBHOOK_WEB",
+      "search_url": "https://www.lancers.jp/work/search/web?type%5B%5D=project&open=1&work_rank%5B%5D=3&work_rank%5B%5D=2&work_rank%5B%5D=1&work_rank%5B%5D=0&budget_from=&budget_to=&keyword=&not=",
+      "style": "neon"
+    }
+  ]
+}
