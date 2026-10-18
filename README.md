@@ -1,12 +1,38 @@
-# Lancers 新着案件 → Discord 通知Bot
+# Lancers / CrowdWorks / ココナラ 新着案件 → Discord 通知Bot
 
-Lancers の仕事検索ページを数秒おきに巡回し、**新しく掲載されたプロジェクト案件だけ**を
-Discord の Webhook 経由で通知します。検索URLが2本あるので、**それぞれ別チャンネル**へ送ります。
+3サイトの仕事検索ページを数秒おきに巡回し、**新しく掲載された案件だけ**を
+クライアントのプロフィール画像つきで Discord の Webhook 経由で通知します。
+**サイトごとに別チャンネル**へ送ります（各サイト2カテゴリ）。
 
-| 対象 | 検索カテゴリ | Webhook の環境変数 |
+| 対象 (`key`) | サイト | 検索カテゴリ | Webhook の環境変数 |
+| --- | --- | --- | --- |
+| `lancers_system` | Lancers | システム開発・運用 | `DISCORD_WEBHOOK_LANCERS` |
+| `lancers_web` | Lancers | Web制作・Webデザイン | `DISCORD_WEBHOOK_LANCERS` |
+| `crowdworks_system` | CrowdWorks | システム開発（`/public/jobs/group/development`） | `DISCORD_WEBHOOK_CROWDWORKS` |
+| `crowdworks_web` | CrowdWorks | ホームページ制作・Webデザイン（`/group/web_products`） | `DISCORD_WEBHOOK_CROWDWORKS` |
+| `coconala_system` | ココナラ | IT相談・システム開発（`/requests/categories/11`） | `DISCORD_WEBHOOK_COCONALA` |
+| `coconala_web` | ココナラ | Webサイト制作・Webデザイン（`/requests/categories/22`） | `DISCORD_WEBHOOK_COCONALA` |
+
+### サイトごとの取得方法
+
+| サイト | 案件の取り出し方 | クライアント画像 |
 | --- | --- | --- |
-| `system` | システム開発・運用 | `DISCORD_WEBHOOK_SYSTEM` |
-| `web` | Web制作・Webデザイン | `DISCORD_WEBHOOK_WEB` |
+| Lancers (`scraper.py`) | 検索結果カード `div.p-search-job-media`（`sort=started` で新着順） | カード内の `<img>` |
+| CrowdWorks (`crowdworks.py`) | `#vue-container` の `data` 属性に埋め込まれた JSON の `searchResult.job_offers`（`order=new`）。PR枠は別配列なので除外される | `client.user_picture_url`（27px → 100px に拡大指定） |
+| ココナラ (`coconala.py`) | 検索結果カード `div.c-searchItemWrapper`（既定で新着順、`recruiting=true` で募集中のみ） | カードは遅延読み込みのため、`window.__NUXT__` の `resizableProfileIcon` を変数解決して取得 |
+
+### 巡回間隔・プロキシ（`.env`）
+
+| 変数 | 内容 |
+| --- | --- |
+| `POLL_INTERVAL_SECONDS` | 全サイト共通の巡回間隔（既定 4、下限 3） |
+| `POLL_INTERVAL_LANCERS` など | サイト単位の上書き（`_LANCERS` / `_CROWDWORKS` / `_COCONALA`） |
+| `PROXY_CROWDWORKS` など | そのサイトだけプロキシを通す（`http://user:pass@host:port`） |
+| `NOTIFY_STARTUP` | 起動時、各チャンネルの最初の巡回結果（✅ / ⚠️ と理由）を載せた「監視を開始しました」を送る（既定 1）。⚠️ のカテゴリは初めて取得できた時点で追加の1通を送る（`startup.py`） |
+
+> **CrowdWorks は VPS・データセンターのIPを 403 で拒否します**（`robots.txt` まで 403）。
+> その場合は自宅回線のPCで動かすか、`PROXY_CROWDWORKS` に住宅系プロキシを設定してください。
+> 403 が続くとログに理由と対処を1度だけ ERROR で出し、他サイトの監視は続けます。
 
 ---
 
@@ -19,7 +45,7 @@ python3 -m venv .venv
 ./.venv/bin/pip install -r requirements.txt
 
 cp .env.example .env
-$EDITOR .env          # Webhook URL を2本設定
+$EDITOR .env          # Webhook URL を3本設定
 ```
 
 ## 2. 実行

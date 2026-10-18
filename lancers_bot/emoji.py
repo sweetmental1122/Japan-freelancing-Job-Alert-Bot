@@ -19,6 +19,8 @@ PAPERCLIP = "📎"   # Link
 ALARM_CLOCK = "⏰"  # Deadline
 CLIPBOARD = "📋"   # Copy URL
 GEM = "💎"        # 案件タイトルの先頭
+GREEN_CIRCLE = "🟢"   # 起動のお知らせ（すべて正常）
+YELLOW_CIRCLE = "🟡"  # 起動のお知らせ（一部確認中）
 
 
 def twemoji_url(emoji: str) -> str:

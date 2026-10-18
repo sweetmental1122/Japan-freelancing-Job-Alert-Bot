@@ -13,6 +13,8 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+from .sites import SITES
+
 
 def is_frozen() -> bool:
     """PyInstaller でビルドされた実行ファイルとして動いているか。"""
@@ -78,6 +80,12 @@ class Target:
     bot_name: str
     #: Embed のデザイン（royal / grid / neon）。
     style: str
+    #: 巡回するサイト（lancers / crowdworks / coconala）。
+    site: str = "lancers"
+    #: 巡回間隔（秒）。POLL_INTERVAL_<SITE> があればサイトごとに上書きする。
+    poll_interval: float = 4.0
+    #: このサイトへのアクセスに使うプロキシ（PROXY_<SITE>）。空なら直接つなぐ。
+    proxy: str = ""
 
     @property
     def state_path(self) -> Path:
@@ -91,6 +99,10 @@ class Settings:
     pages_per_poll: int
     max_notifications_per_poll: int
     log_level: str
+    #: Webhook が未設定のため監視しないターゲット（起動時にログへ出す）。
+    skipped: tuple[str, ...] = ()
+    #: 起動したことを各チャンネルへ知らせるか（NOTIFY_STARTUP）。
+    notify_startup: bool = True
 
 
 class ConfigError(Exception):
@@ -124,13 +136,25 @@ def load_settings(config_path: Path | None = None) -> Settings:
     except json.JSONDecodeError as exc:
         raise ConfigError(f"config.json の書式が不正です: {exc}") from exc
 
+    # 掲載直後に通知したいので秒単位まで許可する。
+    # ただし巡回先への負荷を考え、下限は 3 秒。
+    poll_interval = _env_float("POLL_INTERVAL_SECONDS", 4.0, minimum=3.0)
+
     targets: list[Target] = []
     missing: list[str] = []
+    skipped: list[str] = []
     for entry in raw["targets"]:
+        site = entry.get("site", "lancers")
+        if site not in SITES:
+            raise ConfigError(
+                f"config.json の site が不正です: {site!r}（{' / '.join(SITES)} のいずれか）"
+            )
         webhook_env = entry["webhook_env"]
         webhook_url = (os.environ.get(webhook_env) or "").strip()
         if not webhook_url or "xxxxxxxx" in webhook_url:
-            missing.append(webhook_env)
+            if webhook_env not in missing:
+                missing.append(webhook_env)
+            skipped.append(f"{entry['key']}（{webhook_env} が未設定）")
             continue
         targets.append(
             Target(
@@ -142,6 +166,11 @@ def load_settings(config_path: Path | None = None) -> Settings:
                 author_name=entry.get("author_name", "New Projects"),
                 bot_name=entry.get("bot_name", "Lancers bot"),
                 style=entry.get("style", "royal"),
+                site=site,
+                poll_interval=_env_float(
+                    f"POLL_INTERVAL_{site.upper()}", poll_interval, minimum=3.0
+                ),
+                proxy=(os.environ.get(f"PROXY_{site.upper()}") or "").strip(),
             )
         )
 
@@ -157,10 +186,11 @@ def load_settings(config_path: Path | None = None) -> Settings:
 
     return Settings(
         targets=tuple(targets),
-        # 掲載直後に通知したいので秒単位まで許可する。
-        # ただし Lancers への負荷を考え、下限は 3 秒。
-        poll_interval=_env_float("POLL_INTERVAL_SECONDS", 4.0, minimum=3.0),
+        poll_interval=poll_interval,
         pages_per_poll=_env_int("PAGES_PER_POLL", 1),
         max_notifications_per_poll=_env_int("MAX_NOTIFICATIONS_PER_POLL", 10),
         log_level=os.environ.get("LOG_LEVEL", "INFO").upper(),
+        skipped=tuple(skipped),
+        notify_startup=os.environ.get("NOTIFY_STARTUP", "1").strip().lower()
+        not in ("0", "false", "no", "off"),
     )

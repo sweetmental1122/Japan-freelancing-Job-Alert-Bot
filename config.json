@@ -1,23 +1,69 @@
 {
   "targets": [
     {
-      "key": "system",
-      "label": "システム開発・運用",
+      "key": "lancers_system",
+      "site": "lancers",
+      "label": "Lancers / システム開発・運用",
       "author_name": "New Projects",
       "bot_name": "Lancers bot",
       "accent_color": "0x00D6E0",
-      "webhook_env": "DISCORD_WEBHOOK_SYSTEM",
+      "webhook_env": "DISCORD_WEBHOOK_LANCERS",
       "search_url": "https://www.lancers.jp/work/search/system?type%5B%5D=project&open=1&work_rank%5B%5D=3&work_rank%5B%5D=2&work_rank%5B%5D=1&work_rank%5B%5D=0&budget_from=&budget_to=&keyword=&not=",
       "style": "neon"
     },
     {
-      "key": "web",
-      "label": "Web制作・Webデザイン",
+      "key": "lancers_web",
+      "site": "lancers",
+      "label": "Lancers / Web制作・Webデザイン",
       "author_name": "New Projects",
       "bot_name": "Lancers bot",
       "accent_color": "0x00D6E0",
-      "webhook_env": "DISCORD_WEBHOOK_WEB",
+      "webhook_env": "DISCORD_WEBHOOK_LANCERS",
       "search_url": "https://www.lancers.jp/work/search/web?type%5B%5D=project&open=1&work_rank%5B%5D=3&work_rank%5B%5D=2&work_rank%5B%5D=1&work_rank%5B%5D=0&budget_from=&budget_to=&keyword=&not=",
+      "style": "neon"
+    },
+    {
+      "key": "crowdworks_system",
+      "site": "crowdworks",
+      "label": "CrowdWorks / システム開発",
+      "author_name": "New Projects",
+      "bot_name": "CrowdWorks bot",
+      "accent_color": "0x2E8BE6",
+      "webhook_env": "DISCORD_WEBHOOK_CROWDWORKS",
+      "search_url": "https://crowdworks.jp/public/jobs/group/development",
+      "style": "neon"
+    },
+    {
+      "key": "crowdworks_web",
+      "site": "crowdworks",
+      "label": "CrowdWorks / ホームページ制作・Webデザイン",
+      "author_name": "New Projects",
+      "bot_name": "CrowdWorks bot",
+      "accent_color": "0x2E8BE6",
+      "webhook_env": "DISCORD_WEBHOOK_CROWDWORKS",
+      "search_url": "https://crowdworks.jp/public/jobs/group/web_products",
+      "style": "neon"
+    },
+    {
+      "key": "coconala_system",
+      "site": "coconala",
+      "label": "ココナラ / IT相談・システム開発",
+      "author_name": "New Projects",
+      "bot_name": "Coconala bot",
+      "accent_color": "0xFFC21A",
+      "webhook_env": "DISCORD_WEBHOOK_COCONALA",
+      "search_url": "https://coconala.com/requests/categories/11?recruiting=true",
+      "style": "neon"
+    },
+    {
+      "key": "coconala_web",
+      "site": "coconala",
+      "label": "ココナラ / Webサイト制作・Webデザイン",
+      "author_name": "New Projects",
+      "bot_name": "Coconala bot",
+      "accent_color": "0xFFC21A",
+      "webhook_env": "DISCORD_WEBHOOK_COCONALA",
+      "search_url": "https://coconala.com/requests/categories/22?recruiting=true",
       "style": "neon"
     }
   ]

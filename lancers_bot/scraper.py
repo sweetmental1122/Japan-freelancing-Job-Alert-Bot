@@ -1,4 +1,7 @@
-"""Lancers の仕事検索ページをスクレイピングする。"""
+"""仕事検索ページのスクレイピング（共通部分と Lancers）。
+
+CrowdWorks は crowdworks.py、ココナラは coconala.py にある。
+"""
 
 from __future__ import annotations
 
@@ -25,8 +28,8 @@ CLIENT_RE = re.compile(r"/client/([^/?#]+)")
 REMAINING_RE = re.compile(r"あと\s*(\d+)\s*(日|時間|分)")
 
 USER_AGENT = (
-    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36"
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36"
 )
 
 #: PR枠（プロモーション枠）を示しうるクラス名・ラベル。
@@ -35,8 +38,8 @@ PR_CLASS_HINTS = ("--pr", "-pr", "promotion", "promoted", "advertisement", "is-a
 PR_LABELS = {"PR", "ＰＲ", "広告", "スポンサー", "プロモーション"}
 
 
-def absolute_url(url: str) -> str:
-    """Lancers が返す相対URLを絶対URLにする。
+def absolute_url(url: str, base: str = BASE_URL) -> str:
+    """サイトが返す相対URLを絶対URLにする。
 
     画像は ``//static.lancers.jp/...`` のようにスキームを省いた形で出ることがあり、
     そのまま Discord に渡すと Embed 全体が 400 で弾かれる。
@@ -49,29 +52,57 @@ def absolute_url(url: str) -> str:
     if url.startswith("//"):
         return "https:" + url
     if url.startswith("/"):
-        return BASE_URL + url
+        return base + url
     return ""
 
 
+def with_params(url: str, drop: tuple[str, ...] = (), add: list[tuple[str, str]] | None = None) -> str:
+    """URLのクエリから drop のキーを取り除き、add を付け足す。"""
+    parsed = urlparse(url)
+    params = parse_qsl(parsed.query, keep_blank_values=True)
+    params = [(k, v) for k, v in params if k not in drop] + list(add or [])
+    return urlunparse(parsed._replace(query=urlencode(params)))
+
+
+def remaining_to_date(text: str, now: datetime) -> str:
+    """「あと6日」「あと3時間」から期限の日付（YYYY-MM-DD）を求める。"""
+    match = REMAINING_RE.search(text or "")
+    if match is None:
+        return ""
+    value, unit = int(match.group(1)), match.group(2)
+    delta = {"日": timedelta(days=value), "時間": timedelta(hours=value)}.get(
+        unit, timedelta(minutes=value)
+    )
+    return (now + delta).strftime("%Y-%m-%d")
+
+
+class ProxyUnavailable(Exception):
+    """プロキシがつないでくれなかった（CONNECT が 403 など）。"""
+
+
 class RateLimited(Exception):
-    """Lancers 側から 429 / 403 を返された。"""
+    """サイト側から 429 / 403 / 503 を返された。"""
 
     def __init__(self, status: int) -> None:
         super().__init__(f"status={status}")
         self.status = status
 
 
-class LancersScraper:
-    """検索結果ページから案件カードを取り出す。
+class BaseScraper:
+    """検索結果ページから案件を取り出す処理の共通部分。
 
+    サイトごとに違うのは ``build_url`` と ``parse`` だけ。
     数秒おきの高頻度巡回を前提に、以下でコストを抑えている。
 
     * ``requests.Session`` による接続の再利用（TLSハンドシェイクを毎回やらない）
-    * gzip 圧縮の受け入れ（1ページ約300KB → 約34KB）
+    * gzip 圧縮の受け入れ（Lancers なら1ページ約300KB → 約34KB）
     * 本文ハッシュが前回と同じならHTML解析をスキップ
     """
 
-    def __init__(self, timeout: int = 15, max_retries: int = 2) -> None:
+    #: ログに出すサイト名
+    site_name = ""
+
+    def __init__(self, timeout: int = 15, max_retries: int = 2, proxy: str = "") -> None:
         self.timeout = timeout
         self.max_retries = max_retries
         self.session = requests.Session()
@@ -80,11 +111,22 @@ class LancersScraper:
                 "User-Agent": USER_AGENT,
                 "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
                 "Accept-Language": "ja,en-US;q=0.9,en;q=0.8",
-                "Accept-Encoding": "gzip, deflate, br",
+                "Accept-Encoding": "gzip, deflate",
             }
         )
+        if proxy:
+            # 巡回元のIPが弾かれるサイト向けに、サイト単位でプロキシを通せるようにする
+            self.session.proxies.update({"http": proxy, "https": proxy})
         self._last_hash: dict[str, str] = {}
         self._last_jobs: dict[str, list[Job]] = {}
+
+    # ---------------------------------------------------------- サイトごとの部分
+
+    def build_url(self, search_url: str, page: int) -> str:
+        raise NotImplementedError
+
+    def parse(self, html: str) -> list[Job]:
+        raise NotImplementedError
 
     # ------------------------------------------------------------------ 取得
 
@@ -93,7 +135,7 @@ class LancersScraper:
         jobs: list[Job] = []
         seen_ids: set[str] = set()
         for page in range(1, pages + 1):
-            page_jobs = self._fetch_page(self._build_url(search_url, page))
+            page_jobs = self._fetch_page(self.build_url(search_url, page))
             if not page_jobs:
                 break
             for job in page_jobs:
@@ -112,30 +154,23 @@ class LancersScraper:
         if self._last_hash.get(url) == digest:
             # 内容が1バイトも変わっていない＝新着なし。解析を丸ごと省く。
             return self._last_jobs.get(url, [])
-        jobs = self._parse(html)
+        jobs = self.parse(html)
         self._last_hash[url] = digest
         self._last_jobs[url] = jobs
         return jobs
-
-    @staticmethod
-    def _build_url(search_url: str, page: int) -> str:
-        """検索URLに「新着順」とページ番号を付与する。
-
-        既定の並び順は「おすすめ順」で、掲載が古い案件が上位に混ざる。
-        新着順に固定しておくと取りこぼしが減る（PR枠対策は state 側でも行う）。
-        """
-        parsed = urlparse(search_url)
-        params = parse_qsl(parsed.query, keep_blank_values=True)
-        params = [(k, v) for k, v in params if k not in ("sort", "page")]
-        params.append(("sort", "started"))
-        if page > 1:
-            params.append(("page", str(page)))
-        return urlunparse(parsed._replace(query=urlencode(params)))
 
     def _get(self, url: str) -> str | None:
         for attempt in range(1, self.max_retries + 1):
             try:
                 response = self.session.get(url, timeout=self.timeout)
+            except requests.exceptions.ProxyError as exc:
+                # 住宅系プロキシは新しい接続の数に上限があり、超えると一定時間
+                # 403 で断られる。断られた試行も数えられるので、すぐに何度も
+                # 試し直すと逆に長引く。1度だけ試し直し、あとは呼び出し側で間隔を空ける
+                if attempt < self.max_retries:
+                    time.sleep(1.0)
+                    continue
+                raise ProxyUnavailable(str(exc)) from exc
             except requests.RequestException as exc:
                 logger.warning("取得エラー (%s/%s): %s", attempt, self.max_retries, exc)
                 if attempt < self.max_retries:
@@ -152,9 +187,26 @@ class LancersScraper:
                 time.sleep(1.0 * attempt)
         return None
 
+
+class LancersScraper(BaseScraper):
+    """Lancers の仕事検索ページ。"""
+
+    site_name = "Lancers"
+
+    def build_url(self, search_url: str, page: int) -> str:
+        """検索URLに「新着順」とページ番号を付与する。
+
+        既定の並び順は「おすすめ順」で、掲載が古い案件が上位に混ざる。
+        新着順に固定しておくと取りこぼしが減る（PR枠対策は state 側でも行う）。
+        """
+        add = [("sort", "started")]
+        if page > 1:
+            add.append(("page", str(page)))
+        return with_params(search_url, ("sort", "page"), add)
+
     # ------------------------------------------------------------------ 解析
 
-    def _parse(self, html: str) -> list[Job]:
+    def parse(self, html: str) -> list[Job]:
         soup = BeautifulSoup(html, "lxml")
         # 「.p-search-job-media」は検索結果本体のカード。
         # ページ上部の「新着の仕事」カルーセル（.p-search-job__latest-*）は
@@ -196,6 +248,7 @@ class LancersScraper:
         client_match = CLIENT_RE.search(client_href)
 
         now = datetime.now(JST)
+        remaining_el = card.select_one(".p-search-job-media__time-remaining")
         return Job(
             job_id=job_id,
             title=title,
@@ -205,28 +258,13 @@ class LancersScraper:
             client_username=client_match.group(1) if client_match else "",
             client_url=absolute_url(client_href),
             client_avatar=absolute_url(avatar_img.get("src", "")) if avatar_img else "",
-            deadline=self._deadline(card, now),
+            # Lancers は検索結果に期限の日付そのものを出さないため、残り時間から逆算する
+            deadline=remaining_to_date(
+                remaining_el.get_text(strip=True) if remaining_el else "", now
+            ),
             posted=now.strftime("%Y-%m-%d"),
             is_pr=self._detect_pr(card),
         )
-
-    @staticmethod
-    def _deadline(card, now: datetime) -> str:
-        """カードの「あと6日」表記から応募期限の日付を求める。
-
-        Lancers は検索結果に期限の日付そのものを出さないため、残り時間から逆算する。
-        """
-        remaining_el = card.select_one(".p-search-job-media__time-remaining")
-        if remaining_el is None:
-            return ""
-        match = REMAINING_RE.search(remaining_el.get_text(strip=True))
-        if match is None:
-            return ""
-        value, unit = int(match.group(1)), match.group(2)
-        delta = {"日": timedelta(days=value), "時間": timedelta(hours=value)}.get(
-            unit, timedelta(minutes=value)
-        )
-        return (now + delta).strftime("%Y-%m-%d")
 
     @staticmethod
     def _detect_pr(card) -> bool:

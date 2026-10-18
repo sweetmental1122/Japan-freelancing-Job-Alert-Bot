@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import logging
 import time
+from datetime import datetime, timezone
 
 import requests
 
@@ -27,10 +28,9 @@ from . import emoji as em
 from . import styles
 from .config import Target
 from .models import Job
+from .sites import get_site
 
 logger = logging.getLogger(__name__)
-
-LANCERS_ICON = "https://static.lancers.jp/img/icon/lancers_logo200_200.png?v=3.0"
 
 #: Discord API の上限値
 LIMIT_TITLE = 256
@@ -86,7 +86,6 @@ class DiscordNotifier:
                 )
             },
         }
-        # スキームの無いURLを渡すと Embed ごと 400 で弾かれるため念のため確認する
         if parts.get("fields"):
             embed["fields"] = [
                 {**f, "value": _truncate(f["value"], LIMIT_FIELD_VALUE)} for f in parts["fields"]
@@ -98,7 +97,7 @@ class DiscordNotifier:
         return {
             "content": content,
             "username": t.bot_name,
-            "avatar_url": LANCERS_ICON,
+            "avatar_url": get_site(t.site).icon_url,
             "embeds": [embed],
             # Bot の投稿が @everyone などを実際に飛ばさないようにする
             "allowed_mentions": {"parse": []},
@@ -110,6 +109,35 @@ class DiscordNotifier:
         payload = self.build_payload(job, style)
         if self.dry_run:
             logger.info("[dry-run] %s / %s / %s", self.target.key, job.budget, job.title)
+            return True
+        return self.post(payload)
+
+    def build_message(self, title: str, description: str, color: int, fields=(), footer: str = "") -> dict:
+        """案件以外のお知らせ（起動・復旧など）。投稿者名とアイコンは案件通知と同じにする。"""
+        embed: dict = {
+            "title": _truncate(title, LIMIT_TITLE),
+            "description": _truncate(description, LIMIT_DESCRIPTION),
+            "color": color,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        }
+        if fields:
+            embed["fields"] = [
+                {**f, "value": _truncate(f["value"], LIMIT_FIELD_VALUE)} for f in fields
+            ]
+        if footer:
+            embed["footer"] = {"text": _truncate(footer, LIMIT_FOOTER)}
+        return {
+            "username": self.target.bot_name,
+            "avatar_url": get_site(self.target.site).icon_url,
+            "embeds": [embed],
+            "allowed_mentions": {"parse": []},
+        }
+
+    def post(self, payload: dict) -> bool:
+        """Webhook へ送る。レート制限と一時的な失敗は試し直す。"""
+        if self.dry_run:
+            embed = (payload.get("embeds") or [{}])[0]
+            logger.info("[dry-run] %s / %s", self.target.key, embed.get("title", ""))
             return True
 
         for attempt in range(1, 4):
